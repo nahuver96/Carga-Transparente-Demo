@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carga Transparente — Demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>tailwind.config={theme:{extend:{fontFamily:{d:['"Bricolage Grotesque"','sans-serif'],b:['"Source Sans 3"','system-ui','sans-serif']},colors:{ink:'#12262B',paper:'#F4F6F4',brand:'#0B6E6E'}}}}</script>
+<style>
+body{font-family:'Source Sans 3',system-ui,sans-serif;background:#F4F6F4;color:#12262B}
+.num{font-variant-numeric:tabular-nums}
+@media print{body *{visibility:hidden}#receiptBox,#receiptBox *{visibility:visible}#receiptBox{position:absolute;left:0;top:0;width:100%;box-shadow:none!important;max-height:none!important}.noprint{display:none!important}}
+</style>
+</head>
+<body class="font-b min-h-screen">
+
+<header class="bg-ink text-white">
+  <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center gap-4 justify-between">
+    <div>
+      <div class="font-d text-xl font-bold tracking-tight">Carga Transparente</div>
+      <div id="orgName" class="text-sm text-teal-100/80"></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <div class="flex rounded-lg bg-white/10 p-1" id="scSwitch"></div>
+      <select id="tfSel" class="bg-white/10 rounded-lg px-3 py-2 outline-none focus-visible:ring-2 ring-white">
+        <option class="text-ink" value="triple">Triple horario</option>
+        <option class="text-ink" value="doble">Doble horario</option>
+        <option class="text-ink" value="plana">Tarifa plana</option>
+      </select>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-2">
+    <div>
+      <h1 class="font-d text-2xl font-bold">Liquidación de Noviembre 2026</h1>
+      <p id="orgSub" class="text-slate-600"></p>
+    </div>
+    <div class="text-sm text-slate-600">Medidor propio o del vehículo, sin hardware de Carga Transparente.</div>
+  </div>
+
+  <section id="kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></section>
+
+  <section class="grid lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50 text-slate-600"><tr>
+            <th class="p-3 font-semibold">Unidad</th><th class="p-3 font-semibold">Vehículo</th>
+            <th class="p-3 font-semibold text-right">kWh</th><th class="p-3 font-semibold text-right">Importe</th>
+            <th class="p-3 font-semibold">Estado</th><th class="p-3"></th></tr></thead>
+          <tbody id="rows" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+    <aside class="bg-white rounded-xl border border-slate-200 p-4 space-y-3 h-fit">
+      <h2 class="font-d font-bold text-lg">Tarifa vigente</h2>
+      <p class="text-sm text-slate-600">Valores ilustrativos en $ por kWh. Editá cualquiera y el panel se recalcula.</p>
+      <div id="rateBox" class="space-y-2"></div>
+    </aside>
+  </section>
+
+  <div class="text-right">
+    <button id="resetBtn" class="text-xs text-slate-500 underline hover:text-ink">Restablecer datos de demo</button>
+  </div>
+</main>
+
+<div id="modal" class="hidden fixed inset-0 z-50 bg-ink/60 overflow-y-auto p-4" onclick="if(event.target===this)closeModal()">
+  <div id="modalBody" class="mx-auto max-w-xl"></div>
+</div>
+
+<script>
+const DATA={
+ edificio:{org:'Edificio "X" — Pocitos',sub:'Av. Brasil, Montevideo. Cargas descontadas en gastos comunes.',label:'Edificio "X" (Gastos Comunes)',
+  units:[
+   {id:'201',who:'Apto 201 · Cochera 12',veh:'Tesla Model 3',prev:1240,cur:1318,p:[.72,.20,.08]},
+   {id:'304',who:'Apto 304 · Cochera 7',veh:'BYD Dolphin',prev:860,cur:924,p:[.80,.15,.05]},
+   {id:'502',who:'Apto 502 · Cochera 21',veh:'Renault Kangoo Z.E.',prev:2105,cur:2193,p:[.65,.25,.10]},
+   {id:'603',who:'Apto 603 · Cochera 3',veh:'Nissan Leaf',prev:540,cur:null,p:[.75,.18,.07]},
+   {id:'701',who:'Apto 701 · Cochera 15',veh:'Chevrolet Bolt',prev:1760,cur:1992,p:[.40,.35,.25]},
+   {id:'PH2',who:'PH 2 · Cochera 30',veh:'Hyundai Kona Electric',prev:980,cur:1047,p:[.78,.16,.06]}]},
+ flota:{org:'Logística Río de la Plata S.A.',sub:'Flota de reparto. Reintegro mensual a colaboradores que cargan en su domicilio.',label:'Flota Empresa (Reintegro)',
+  units:[
+   {id:'R01',who:'Reparto 01 · J. Pereira',veh:'Renault Kangoo Z.E.',prev:3100,cur:3262,p:[.85,.12,.03]},
+   {id:'R02',who:'Reparto 02 · M. Techera',veh:'Renault Kangoo Z.E.',prev:2870,cur:3010,p:[.82,.14,.04]},
+   {id:'R03',who:'Reparto 03 · L. Cabrera',veh:'JAC E-JS1',prev:1400,cur:null,p:[.70,.22,.08]},
+   {id:'C04',who:'Comercial 04 · A. Rocha',veh:'BYD Yuan Plus',prev:1950,cur:2201,p:[.50,.30,.20]},
+   {id:'C05',who:'Comercial 05 · S. Duarte',veh:'Chevrolet Bolt EUV',prev:760,cur:842,p:[.76,.17,.07]}]}
+};
+const RATES0={triple:{valle:2.10,llano:4.60,punta:8.20},doble:{valle:3.20,llano:3.20,punta:6.80},plana:{valle:4.90,llano:4.90,punta:4.90}};
+const GROUPS={
+ triple:[['Valle (00–07 h)',['valle']],['Llano (07–17 h y 23–24 h)',['llano']],['Punta (17–23 h)',['punta']]],
+ doble:[['Fuera de punta',['valle','llano']],['Punta (17–23 h)',['punta']]],
+ plana:[['Consumo total',['valle','llano','punta']]]};
+const BANDS=['valle','llano','punta'];
+let S;
+const $=id=>document.getElementById(id);
+const money=n=>'$ '+n.toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2});
+const kfmt=n=>n.toLocaleString('es-UY',{maximumFractionDigits:1});
+function init(){S={sc:'edificio',tf:'triple',rates:JSON.parse(JSON.stringify(RATES0)),data:JSON.parse(JSON.stringify(DATA))};}
+const units=()=>S.data[S.sc].units;
+function calc(u,cur=u.cur){
+  if(cur==null||isNaN(cur))return null;
+  const kwh=cur-u.prev, b={};BANDS.forEach((k,i)=>b[k]=kwh*u.p[i]);
+  const rows=GROUPS[S.tf].map(([label,ks])=>{const q=ks.reduce((a,k)=>a+b[k],0),rate=S.rates[S.tf][ks[0]];return{label,q,rate,amt:q*rate}});
+  return{kwh,rows,total:rows.reduce((a,r)=>a+r.amt,0)};
+}
+function status(u){if(u.cur==null)return'pend';const k=u.cur-u.prev;return(k<0||k>180)?'obs':'ok';}
+const BADGE={ok:['Al día','bg-emerald-100 text-emerald-800'],pend:['Pendiente','bg-amber-100 text-amber-800'],obs:['Observado','bg-rose-100 text-rose-800']};
+const badge=s=>`<span class="px-2 py-1 rounded-full text-xs font-semibold ${BADGE[s][1]}">${BADGE[s][0]}</span>`;
+
+function render(){
+  const d=S.data[S.sc];
+  $('orgName').textContent=d.org;$('orgSub').textContent=d.sub;$('tfSel').value=S.tf;
+  $('scSwitch').innerHTML=Object.keys(S.data).map(k=>`<button onclick="setSc('${k}')" class="px-3 py-1.5 rounded-md ${k===S.sc?'bg-white text-ink font-semibold':'text-white/80'}">${S.data[k].label}</button>`).join('');
+  let kwh=0,tot=0,ok=0,pend=0,obs=0;
+  const tr=units().map(u=>{
+    const c=calc(u),s=status(u);if(c){kwh+=c.kwh;tot+=c.total}
+    s==='ok'?ok++:s==='pend'?pend++:obs++;
+    return`<tr class="${s==='obs'?'bg-rose-50/50':''}"><td class="p-3 font-semibold">${u.who}</td><td class="p-3 text-slate-600">${u.veh}</td>
+    <td class="p-3 text-right num">${c?kfmt(c.kwh):'—'}</td><td class="p-3 text-right num font-semibold">${c?money(c.total):'—'}</td>
+    <td class="p-3">${badge(s)}</td>
+    <td class="p-3 text-right whitespace-nowrap"><button onclick="openReading('${u.id}')" class="text-brand font-semibold hover:underline">${u.cur==null?'Cargar lectura':'Editar'}</button>
+    ${c?`<button onclick="openReceipt('${u.id}')" class="ml-3 px-3 py-1.5 rounded-md bg-brand text-white font-semibold hover:bg-teal-800">Comprobante</button>`:''}</td></tr>`}).join('');
+  $('rows').innerHTML=tr;
+  const k=(l,v,sub)=>`<div class="bg-white rounded-xl border border-slate-200 p-4"><div class="text-sm text-slate-600">${l}</div><div class="font-d text-2xl font-bold num mt-1">${v}</div><div class="text-xs text-slate-500 mt-1">${sub}</div></div>`;
+  $('kpis').innerHTML=k('Total a recuperar',money(tot),'Tarifa '+({triple:'triple',doble:'doble',plana:'plana'})[S.tf])+k('Energía cargada',kfmt(kwh)+' kWh','Suma de lecturas del mes')+k('Al día',ok+' de '+units().length,'Lecturas validadas')+k('Requieren atención',pend+obs,pend+' pendientes, '+obs+' observadas');
+  $('rateBox').innerHTML=GROUPS[S.tf].map(([l,ks])=>`<label class="block text-sm"><span class="text-slate-700">${l}</span>
+    <input type="number" step="0.01" min="0" value="${S.rates[S.tf][ks[0]]}" onchange="setRate('${ks.join(',')}',this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 num focus-visible:outline-2 outline-brand"></label>`).join('');
+}
+function setSc(k){S.sc=k;render()}
+function setRate(ks,v){ks.split(',').forEach(k=>S.rates[S.tf][k]=+v||0);render()}
+function closeModal(){$('modal').classList.add('hidden')}
+function showModal(h){$('modalBody').innerHTML=h;$('modal').classList.remove('hidden')}
+
+function openReading(id){
+  const u=units().find(x=>x.id===id);
+  showModal(`<div class="bg-white rounded-xl p-5 space-y-4">
+   <div class="flex justify-between items-start"><h2 class="font-d text-xl font-bold">Registrar lectura</h2><button onclick="closeModal()" class="text-slate-500 text-2xl leading-none" aria-label="Cerrar">×</button></div>
+   <label class="block text-sm font-semibold">Unidad
+     <select onchange="openReading(this.value)" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 font-normal">${units().map(x=>`<option value="${x.id}" ${x.id===id?'selected':''}>${x.who} — ${x.veh}</option>`).join('')}</select></label>
+   <div class="grid grid-cols-2 gap-3">
+     <div class="text-sm font-semibold">Lectura anterior (kWh)<div class="mt-1 px-3 py-2 rounded-lg bg-slate-100 font-normal num">${u.prev}</div></div>
+     <label class="text-sm font-semibold">Lectura actual (kWh)<input id="curIn" type="number" step="0.1" value="${u.cur??''}" oninput="livePreview('${id}')" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 font-normal num focus-visible:outline-2 outline-brand"></label></div>
+   <label class="block text-sm font-semibold">Foto del comprobante
+     <input type="file" accept="image/*" onchange="loadPhoto('${id}',this)" class="mt-1 block w-full text-sm font-normal file:mr-3 file:px-3 file:py-2 file:rounded-md file:border-0 file:bg-slate-100"></label>
+   <img id="photoPrev" src="${u.photo||''}" alt="Vista previa del comprobante" class="${u.photo?'':'hidden'} max-h-44 rounded-lg border">
+   <div id="live" class="rounded-lg bg-teal-50 p-3 text-sm"></div>
+   <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300">Cancelar</button>
+   <button onclick="saveReading('${id}')" class="px-4 py-2 rounded-lg bg-brand text-white font-semibold hover:bg-teal-800">Guardar lectura</button></div></div>`);
+  livePreview(id);
+}
+function livePreview(id){
+  const u=units().find(x=>x.id===id),v=parseFloat($('curIn').value),c=calc(u,v);
+  $('live').innerHTML=c?(c.kwh<0?'<b class="text-rose-700">La lectura actual no puede ser menor a la anterior.</b>':`Consumo del mes: <b class="num">${kfmt(c.kwh)} kWh</b> · Importe: <b class="num">${money(c.total)}</b>${c.kwh>180?'<div class="text-rose-700 mt-1">Consumo atípico: quedará como Observado.</div>':''}`):'Ingresá la lectura actual para ver el importe al instante.';
+}
+function loadPhoto(id,inp){
+  const f=inp.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{units().find(x=>x.id===id).photoTmp=r.result;const i=$('photoPrev');i.src=r.result;i.classList.remove('hidden')};r.readAsDataURL(f);
+}
+function saveReading(id){
+  const u=units().find(x=>x.id===id),v=parseFloat($('curIn').value);
+  if(isNaN(v)||v<u.prev){$('live').innerHTML='<b class="text-rose-700">Ingresá una lectura igual o mayor a '+u.prev+' kWh.</b>';return}
+  u.cur=v;if(u.photoTmp){u.photo=u.photoTmp;delete u.photoTmp}
+  closeModal();render();
+}
+function openReceipt(id){
+  const u=units().find(x=>x.id===id),c=calc(u),d=S.data[S.sc];
+  showModal(`<div class="noprint flex justify-end gap-2 mb-3"><button onclick="window.print()" class="px-4 py-2 rounded-lg bg-white font-semibold">Imprimir / Guardar PDF</button><button onclick="closeModal()" class="px-4 py-2 rounded-lg bg-white/20 text-white">Cerrar</button></div>
+  <div id="receiptBox" class="bg-white rounded-xl p-8 shadow-xl text-ink">
+   <div class="flex justify-between border-b-2 border-ink pb-4"><div><div class="font-d text-2xl font-bold">Carga Transparente</div><div class="text-sm text-slate-600">Liquidación de carga de vehículo eléctrico</div></div>
+     <div class="text-right text-sm"><div class="font-semibold">N.º CT-2611-${u.id}</div><div>Período: Noviembre 2026</div><div>Emitido: 17/12/2026</div></div></div>
+   <div class="grid sm:grid-cols-2 gap-4 py-4 text-sm"><div><div class="text-slate-500">Organización</div><div class="font-semibold">${d.org}</div></div>
+     <div><div class="text-slate-500">Unidad / Vehículo</div><div class="font-semibold">${u.who}</div><div>${u.veh}</div></div>
+     <div><div class="text-slate-500">Lecturas</div><div class="num">Anterior ${u.prev} kWh → Actual ${u.cur} kWh</div></div>
+     <div><div class="text-slate-500">Tarifa aplicada</div><div class="font-semibold">${{triple:'Triple horario',doble:'Doble horario',plana:'Plana'}[S.tf]}</div></div></div>
+   <table class="w-full text-sm"><thead><tr class="border-y border-slate-300 text-left"><th class="py-2">Franja</th><th class="py-2 text-right">kWh</th><th class="py-2 text-right">$ / kWh</th><th class="py-2 text-right">Importe</th></tr></thead>
+    <tbody>${c.rows.map(r=>`<tr class="border-b border-slate-100"><td class="py-2">${r.label}</td><td class="py-2 text-right num">${kfmt(r.q)}</td><td class="py-2 text-right num">${r.rate.toFixed(2)}</td><td class="py-2 text-right num">${money(r.amt)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr class="font-bold text-lg"><td class="py-3" colspan="3">Total a ${S.sc==='edificio'?'cargar en gastos comunes':'reintegrar'} (${kfmt(c.kwh)} kWh)</td><td class="py-3 text-right num">${money(c.total)}</td></tr></tfoot></table>
+   ${u.photo?`<div class="mt-4"><div class="text-sm text-slate-500 mb-1">Comprobante de lectura adjunto</div><img src="${u.photo}" alt="Foto del comprobante" class="max-h-48 rounded border"></div>`:''}
+   <p class="mt-6 text-xs text-slate-500">Documento de respaldo generado por Carga Transparente. Tarifas de demostración, no oficiales.</p></div>`);
+}
+$('tfSel').onchange=e=>{S.tf=e.target.value;render()};
+$('resetBtn').onclick=()=>{init();closeModal();render()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+init();render();
+</script>
+</body>
+</html>
